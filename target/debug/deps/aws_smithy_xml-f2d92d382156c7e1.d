@@ -1,0 +1,9 @@
+/Users/e043280/Project/bedoyatech/monkey-library/monkey-ferrous-scribe/target/debug/deps/aws_smithy_xml-f2d92d382156c7e1.d: /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/lib.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/decode.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/encode.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/escape.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/unescape.rs
+
+/Users/e043280/Project/bedoyatech/monkey-library/monkey-ferrous-scribe/target/debug/deps/libaws_smithy_xml-f2d92d382156c7e1.rmeta: /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/lib.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/decode.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/encode.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/escape.rs /Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/unescape.rs
+
+/Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/lib.rs:
+/Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/decode.rs:
+/Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/encode.rs:
+/Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/escape.rs:
+/Users/e043280/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/aws-smithy-xml-0.60.15/src/unescape.rs:
