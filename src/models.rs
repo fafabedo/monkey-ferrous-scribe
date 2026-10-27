@@ -75,7 +75,8 @@ pub enum MigrationOp {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MigrationEntry {
-    pub record_id: Uuid,
+    /// video.uuid (text field in the DB)
+    pub record_id: String,
     pub table: String,
     pub operation: MigrationOp,
     pub previous_state: Option<serde_json::Value>,

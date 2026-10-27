@@ -1,3 +1,4 @@
+mod auth;
 mod error;
 mod handlers;
 mod models;
@@ -7,7 +8,7 @@ mod worker;
 
 use std::{net::SocketAddr, sync::Arc};
 
-use axum::{Router, routing::{get, post}};
+use axum::{Router, middleware, routing::{get, post}};
 use tokio::sync::mpsc;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -39,11 +40,17 @@ async fn main() {
 
     let state = AppState { supabase, job_tx };
 
-    let app = Router::new()
-        .route("/health", get(|| async { "ok" }))
+    // /health is public — all other routes require a valid Supabase JWT
+    // (or AUTH_BYPASS=true in .env for local dev).
+    let protected = Router::new()
         .route("/import", post(import_start))
         .route("/import/status", get(import_status))
         .route("/export", post(export_start))
+        .route_layer(middleware::from_fn(auth::require_auth));
+
+    let app = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .merge(protected)
         .with_state(state)
         .layer(TraceLayer::new_for_http());
 
