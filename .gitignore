@@ -1,0 +1,19 @@
+# Build output
+/target/
+
+# Environment — never commit secrets
+.env
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Deployer artifacts
+vendor/
+.deployer/
+
+# Claude Code session data
+.claude/

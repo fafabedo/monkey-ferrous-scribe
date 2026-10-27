@@ -13,9 +13,6 @@ use crate::{
 };
 
 /// POST /import
-/// Receives (space_id, user_id, storage_file_id), creates a queued job in
-/// Supabase, enqueues it for background processing, and returns the job_id
-/// immediately so the caller can start polling.
 pub async fn import_start(
     State(state): State<AppState>,
     Json(req): Json<ImportRequest>,
@@ -35,7 +32,6 @@ pub async fn import_start(
 }
 
 /// GET /import/status?job_id=<uuid>
-/// Returns current progress for the given job.
 pub async fn import_status(
     State(state): State<AppState>,
     Query(q): Query<StatusQuery>,
@@ -52,7 +48,8 @@ pub async fn import_status(
 }
 
 /// POST /export
-/// Fetches all collections for the given space and streams back a CSV body.
+/// Fetches all collections for the given space and returns a CSV body.
+/// Does not use Vault — reads directly from the collections table.
 pub async fn export_start(
     State(state): State<AppState>,
     Json(req): Json<ExportRequest>,
@@ -61,19 +58,36 @@ pub async fn export_start(
 
     let mut wtr = csv::WriterBuilder::new().from_writer(vec![]);
 
-    // Header row.
-    wtr.write_record(&["id", "title", "studio", "performers", "tags"])
-        .map_err(AppError::Csv)?;
+    wtr.write_record(&[
+        "id", "title", "slug", "studio", "performers", "tags",
+        "released_at", "collection", "episode",
+        "poster", "thumbnail",
+        "resource_url", "resource_type",
+        "duration", "aspect", "width", "height", "size", "codec",
+    ]).map_err(AppError::Csv)?;
 
     for row in rows {
         wtr.write_record(&[
             row["id"].as_str().unwrap_or(""),
             row["title"].as_str().unwrap_or(""),
+            row["slug"].as_str().unwrap_or(""),
             row["studio"].as_str().unwrap_or(""),
             row["performers"].as_str().unwrap_or(""),
             row["tags"].as_str().unwrap_or(""),
-        ])
-        .map_err(AppError::Csv)?;
+            row["released_at"].as_str().unwrap_or(""),
+            row["collection"].as_str().unwrap_or(""),
+            row["episode"].as_str().unwrap_or(""),
+            row["poster"].as_str().unwrap_or(""),
+            row["thumbnail"].as_str().unwrap_or(""),
+            row["resource_url"].as_str().unwrap_or(""),
+            row["resource_type"].as_str().unwrap_or(""),
+            row["duration"].as_str().unwrap_or(""),
+            row["aspect"].as_str().unwrap_or(""),
+            row["width"].as_str().unwrap_or(""),
+            row["height"].as_str().unwrap_or(""),
+            row["size"].as_str().unwrap_or(""),
+            row["codec"].as_str().unwrap_or(""),
+        ]).map_err(AppError::Csv)?;
     }
 
     let data = wtr.into_inner().map_err(|e| AppError::Internal(e.to_string()))?;

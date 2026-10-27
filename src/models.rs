@@ -32,19 +32,19 @@ pub struct ImportJob {
     pub id: Uuid,
     pub user_id: Uuid,
     pub space_id: Uuid,
-    pub storage_file_id: String,
+    /// UUID of the file record in monkey_vault.storage_files.
+    pub storage_file_id: Uuid,
     pub status: JobStatus,
     pub total_rows: Option<i32>,
     pub processed: i32,
     pub error_msg: Option<String>,
-    /// JSON array of MigrationEntry — supports undo.
     pub migration_log: Option<serde_json::Value>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 impl ImportJob {
-    pub fn new(user_id: Uuid, space_id: Uuid, storage_file_id: String) -> Self {
+    pub fn new(user_id: Uuid, space_id: Uuid, storage_file_id: Uuid) -> Self {
         let now = Utc::now();
         Self {
             id: Uuid::new_v4(),
@@ -63,7 +63,7 @@ impl ImportJob {
 }
 
 // ---------------------------------------------------------------------------
-// Migration log entry (stored as JSONB array in import_jobs.migration_log)
+// Migration log entry
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,26 +78,77 @@ pub struct MigrationEntry {
     pub record_id: Uuid,
     pub table: String,
     pub operation: MigrationOp,
-    /// Snapshot of the record's state before this job touched it (None for inserts).
     pub previous_state: Option<serde_json::Value>,
+}
+
+// ---------------------------------------------------------------------------
+// Resource type
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceType {
+    VideoLink,
+    VideoHls,
+    YoutubeEmbed,
+    VimeoEmbed,
+}
+
+impl ResourceType {
+    pub fn detect(url: &str) -> Self {
+        let lower = url.to_lowercase();
+        if lower.contains("youtube.com") || lower.contains("youtu.be") {
+            Self::YoutubeEmbed
+        } else if lower.contains("vimeo.com") {
+            Self::VimeoEmbed
+        } else if lower.contains(".m3u8") {
+            Self::VideoHls
+        } else {
+            Self::VideoLink
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::VideoLink => "video_link",
+            Self::VideoHls => "video_hls",
+            Self::YoutubeEmbed => "youtube_embed",
+            Self::VimeoEmbed => "vimeo_embed",
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
 // CSV row schema
 // ---------------------------------------------------------------------------
 
-/// One row in the import CSV.  All fields are optional to handle partial rows.
+/// One row in the import CSV. All fields are optional to handle partial rows.
 #[derive(Debug, Deserialize)]
 pub struct CsvRow {
-    /// Present → upsert existing record; absent → insert new.
+    /// Present → update existing record; absent → insert new.
     pub id: Option<Uuid>,
     pub title: Option<String>,
-    /// Pipe-delimited list, e.g. "Alice|Bob"
-    pub performers: Option<String>,
+    pub slug: Option<String>,
+    /// Comma-separated studio names, e.g. "Warner Bros,MGM"
     pub studio: Option<String>,
-    /// Comma-delimited list, e.g. "action,drama"
+    /// Comma-separated performer names, e.g. "Alice,Bob"
+    pub performers: Option<String>,
+    /// Comma-separated tag names, e.g. "action,drama"
     pub tags: Option<String>,
-    // Extend with additional metadata fields as the schema evolves.
+    pub released_at: Option<String>,
+    /// Comma-separated series/collection names
+    pub collection: Option<String>,
+    pub episode: Option<String>,
+    pub poster: Option<String>,
+    pub thumbnail: Option<String>,
+    /// URL — resource_type is auto-detected (youtube, vimeo, hls, video_link)
+    pub resource: Option<String>,
+    pub duration: Option<String>,
+    pub aspect: Option<String>,
+    pub width: Option<String>,
+    pub height: Option<String>,
+    pub size: Option<String>,
+    pub codec: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +159,8 @@ pub struct CsvRow {
 pub struct ImportRequest {
     pub space_id: Uuid,
     pub user_id: Uuid,
-    pub storage_file_id: String,
+    /// UUID of the file record in monkey_vault.storage_files.
+    pub storage_file_id: Uuid,
 }
 
 #[derive(Debug, Serialize)]
