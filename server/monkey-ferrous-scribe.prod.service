@@ -1,0 +1,25 @@
+[Unit]
+Description=Monkey Ferrous Scribe — CSV import/export service (prod)
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=fabricio
+Group=fabricio
+WorkingDirectory=/home/fabricio/Apps/monkey-ferrous-scribe/current
+ExecStart=/home/fabricio/Apps/monkey-ferrous-scribe/current/target/release/monkey-ferrous-scribe
+EnvironmentFile=/home/fabricio/Apps/monkey-ferrous-scribe/shared/.env
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=monkey-ferrous-scribe
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
