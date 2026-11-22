@@ -521,7 +521,9 @@ impl Client {
         &self,
         video_id: i64,
         resource: &str,
+        resource_raw: &str,
         resource_type: &str,
+        mime: &str,
         duration: Option<&str>,
         aspect: Option<&str>,
         width: Option<i64>,
@@ -541,6 +543,8 @@ impl Client {
             "video_id": video_id,
             "resource": resource,
             "resource_type": resource_type,
+            "mime": mime,
+            "resource_raw": resource_raw,
         });
         if let Some(v) = duration   { body["duration"]   = serde_json::json!(v); }
         if let Some(v) = aspect     { body["aspect"]     = serde_json::json!(v); }
@@ -568,13 +572,20 @@ impl Client {
     // Export
     // -----------------------------------------------------------------------
 
-    /// Fetches all video rows for a space with embedded studio and video_resource.
+    /// Fetches a page of video rows for a space with embedded related records.
     /// Uses PostgREST resource embedding for FK-linked tables.
-    pub async fn fetch_videos_for_export(&self, space_bigint_id: i64) -> Result<Vec<Value>, AppError> {
+    pub async fn fetch_videos_for_export(
+        &self,
+        space_bigint_id: i64,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<Value>, AppError> {
         let select = [
-            "uuid,title,slug,released_at,episode,media,performer_keys,tag_keys,collection",
+            "uuid,title,slug,released_at,episode,media,collection",
             "studio(name)",
-            "video_resource(resource,resource_type,duration,aspect,width,height,human_size,codec)",
+            "video_performer!video_performer_video_fkey(performer!video_performer_performer_fkey(name))",
+            "video_tag!video_tag_video_fkey(tag!video_tag_tag_fkey(name))",
+            "video_resource(resource,resource_raw,resource_type,mime,duration,aspect,width,height,human_size,codec)",
         ].join(",");
 
         let res = self.http
@@ -583,6 +594,8 @@ impl Client {
             .query(&[
                 ("space_id", format!("eq.{}", space_bigint_id)),
                 ("select", select),
+                ("limit", limit.to_string()),
+                ("offset", offset.to_string()),
             ])
             .send()
             .await
@@ -636,7 +649,7 @@ impl Client {
     // -----------------------------------------------------------------------
 
     pub async fn get_vault_file(&self, file_id: Uuid) -> Result<Value, AppError> {
-        let url = format!("{}/rest/v1/storage_files?id=eq.{}&limit=1", self.base_url, file_id);
+        let url = format!("{}/rest/v1/storage_file?id=eq.{}&limit=1", self.base_url, file_id);
 
         let res = self.http.get(&url)
             .headers(self.vault_read_headers())
@@ -644,16 +657,23 @@ impl Client {
             .await
             .map_err(|e| AppError::Vault(e.to_string()))?;
 
+        if !res.status().is_success() {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            tracing::error!(%status, body = %body, "get_vault_file failed");
+            return Err(AppError::Vault(format!("get vault file {file_id}: {status}: {body}")));
+        }
+
         let mut rows: Vec<Value> = res.json()
             .await
-            .map_err(|e| AppError::Vault(e.to_string()))?;
+            .map_err(|e| AppError::Vault(format!("decode vault file {file_id} response: {e}")))?;
 
         rows.pop().ok_or_else(|| AppError::Vault(format!("vault file {file_id} not found")))
     }
 
     pub async fn get_vault_bucket(&self, slug: &str) -> Result<Value, AppError> {
         let res = self.http
-            .get(format!("{}/rest/v1/storage_buckets", self.base_url))
+            .get(format!("{}/rest/v1/storage_bucket", self.base_url))
             .headers(self.vault_read_headers())
             .query(&[("slug", format!("eq.{}", slug)), ("limit", "1".into())])
             .send()
@@ -685,7 +705,7 @@ impl Client {
 
     pub async fn get_vault_mount(&self, processor_id: i64, mount_type: &str) -> Result<Value, AppError> {
         let res = self.http
-            .get(format!("{}/rest/v1/storage_processor_mounts", self.base_url))
+            .get(format!("{}/rest/v1/storage_processor_mount", self.base_url))
             .headers(self.vault_read_headers())
             .query(&[
                 ("processor_id", format!("eq.{}", processor_id)),
@@ -704,5 +724,27 @@ impl Client {
         rows.pop().ok_or_else(|| AppError::Vault(
             format!("vault mount '{mount_type}' not found for processor {processor_id}")
         ))
+    }
+
+    pub async fn get_vault_provider_credential(&self, provider_id: &str) -> Result<Value, AppError> {
+        let res = self.http
+            .get(format!("{}/rest/v1/storage_provider_credential", self.base_url))
+            .headers(self.vault_read_headers())
+            .query(&[("provider_id", format!("eq.{}", provider_id)), ("limit", "1".into())])
+            .send()
+            .await
+            .map_err(|e| AppError::Vault(e.to_string()))?;
+
+        if !res.status().is_success() {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            return Err(AppError::Vault(format!("get provider credential {provider_id}: {status}: {body}")));
+        }
+
+        let mut rows: Vec<Value> = res.json()
+            .await
+            .map_err(|e| AppError::Vault(format!("decode provider credential response: {e}")))?;
+
+        rows.pop().ok_or_else(|| AppError::Vault(format!("no credential for provider '{provider_id}'")))
     }
 }

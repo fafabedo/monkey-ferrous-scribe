@@ -15,12 +15,19 @@ set('writable_dirs', []);
 
 // ─── Hosts ───────────────────────────────────────────────────────────────────
 
-host('scribe.monkeylibrary.app')
-  ->stage('prod')
-  ->user('fabricio')
-  ->identityFile('~/.ssh/id_ed25519')
-  ->forwardAgent(FALSE)
-  ->set('deploy_path', '/home/fabricio/Apps/monkey-ferrous-scribe');
+host('34.224.173.177')
+    ->stage('prod')
+    ->user('webdeploy')
+    ->identityFile('~/.ssh/id_rsa')
+    ->forwardAgent(true)
+    ->set('deploy_path', '/var/www/services/scribe.monkeylibrary.app');
+
+// host('lightsail-server-01.monkeylibrary.app')
+//     ->stage('prod')
+//     ->user('webdeploy')
+//     ->identityFile('~/.ssh/id_rsa')
+//     ->forwardAgent(true)
+//     ->set('deploy_path', '/var/www/scribe.monkeylibrary.app');
 
 host('athens-temporary.venux-channel.com')
   ->stage('staging')
@@ -37,7 +44,7 @@ task('app:build', function () {
 });
 
 task('app:restart', function () {
-  run('sudo systemctl restart monkey-ferrous-scribe');
+  run('sudo -n systemctl restart monkey-ferrous-scribe');
 });
 
 task('deploy', [

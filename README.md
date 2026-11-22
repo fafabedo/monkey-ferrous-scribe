@@ -103,6 +103,20 @@ dep deploy prod
 4. Restarts the `monkey-ferrous-scribe` systemd service
 5. Keeps the last 3 releases for rollback
 
+The deploy host needs a C build toolchain before the first deployment because some Rust dependencies compile native build scripts. On Debian or Ubuntu, install it once with `sudo apt-get update && sudo apt-get install -y build-essential`.
+
+The deploy user also needs passwordless permission to restart this service, since Deployer runs without an interactive terminal. On the `prod` and `prod2` servers, add `webdeploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart monkey-ferrous-scribe` to `/etc/sudoers.d/monkey-ferrous-scribe`; on staging, use `fabricio` as the username. Create or edit the file with `sudo visudo -f /etc/sudoers.d/monkey-ferrous-scribe`. Confirm the systemctl path with `command -v systemctl` and use that path in the rule. The deploy task uses `sudo -n` and will fail immediately if this permission is missing.
+
+For the `prod2` host (`34.224.173.177`), install the service unit once from `server/monkey-ferrous-scribe.prod2.service`:
+
+```bash
+sudo install -m 0644 server/monkey-ferrous-scribe.prod2.service /etc/systemd/system/monkey-ferrous-scribe.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now monkey-ferrous-scribe
+```
+
+The unit runs as `webdeploy` and expects the shared `.env` file under the configured deploy path. The sudoers rule above permits subsequent restarts during deploys.
+
 ### Rollback
 
 ```bash

@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use handlers::{import_start, import_status, export_start};
+use handlers::{export_start, import_start, import_status, import_upload};
 use worker::{JobMessage, run_worker};
 
 #[derive(Clone)]
@@ -44,6 +44,7 @@ async fn main() {
     // (or AUTH_BYPASS=true in .env for local dev).
     let protected = Router::new()
         .route("/import", post(import_start))
+        .route("/import/upload", post(import_upload))
         .route("/import/status", get(import_status))
         .route("/export", post(export_start))
         .route_layer(middleware::from_fn(auth::require_auth));

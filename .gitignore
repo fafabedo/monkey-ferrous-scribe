@@ -1,5 +1,6 @@
 # Build output
 /target/
+/data/
 
 # Environment — never commit secrets
 .env

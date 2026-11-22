@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Extension, Query, State},
+    extract::{Extension, Multipart, Query, State},
 };
 
 use crate::{
@@ -8,7 +8,7 @@ use crate::{
     auth::AuthUser,
     error::AppError,
     models::{
-        ExportRequest, ImportRequest, ImportResponse, StatusQuery, StatusResponse,
+        ExportRequest, ImportJob, ImportRequest, ImportResponse, StatusQuery, StatusResponse,
     },
     worker::JobMessage,
 };
@@ -47,21 +47,51 @@ pub async fn import_start(
     auth: Option<Extension<AuthUser>>,
     Json(req): Json<ImportRequest>,
 ) -> Result<Json<ImportResponse>, AppError> {
+    let source = match (req.storage_file_id, req.local_file) {
+        (Some(storage_file_id), None) => ImportSource::Vault(storage_file_id),
+        (None, Some(local_file)) => {
+            let bytes = tokio::fs::read(&local_file)
+                .await
+                .map_err(|e| AppError::Io(format!("failed to read local_file '{local_file}': {e}")))?;
+            ImportSource::Direct(bytes)
+        }
+        (Some(_), Some(_)) => {
+            return Err(AppError::Internal("provide exactly one of storage_file_id or local_file".into()));
+        }
+        (None, None) => {
+            return Err(AppError::Internal("missing source: provide storage_file_id or local_file".into()));
+        }
+    };
+
     let access = assert_space_access(&state, req.space_id, req.user_id, auth.as_deref()).await?;
 
     // Use the JWT-verified user_id as the job owner, not the body value.
-    let job = crate::models::ImportJob::new(access.user_id, req.space_id, req.storage_file_id);
+    let storage_file_id = match source {
+        ImportSource::Vault(id) => id,
+        ImportSource::Direct(_) => uuid::Uuid::nil(),
+    };
+    let job = crate::models::ImportJob::new(access.user_id, req.space_id, storage_file_id);
     let job_id = job.id;
 
     state.supabase.create_import_job(&job).await?;
 
+    let direct_bytes = match source {
+        ImportSource::Vault(_) => None,
+        ImportSource::Direct(bytes) => Some(bytes),
+    };
+
     state
         .job_tx
-        .send(JobMessage { job })
+        .send(JobMessage { job, direct_bytes })
         .await
         .map_err(|_| AppError::Internal("job queue is full".into()))?;
 
     Ok(Json(ImportResponse { job_id }))
+}
+
+enum ImportSource {
+    Vault(uuid::Uuid),
+    Direct(Vec<u8>),
 }
 
 /// GET /import/status?job_id=<uuid>
@@ -81,8 +111,8 @@ pub async fn import_status(
 }
 
 /// POST /export
-/// Fetches all videos for the given space and returns a CSV.
-/// Reads from: video (with embedded studio + video_resource) and video_collection.
+/// Fetches a page of videos for the given space and returns a CSV.
+/// Reads from video and its embedded studio, performer, tag, and resource relations.
 pub async fn export_start(
     State(state): State<AppState>,
     auth: Option<Extension<AuthUser>>,
@@ -91,7 +121,9 @@ pub async fn export_start(
     let access = assert_space_access(&state, req.space_id, req.user_id, auth.as_deref()).await?;
     let space_bigint_id = access.space_bigint_id;
 
-    let rows = state.supabase.fetch_videos_for_export(space_bigint_id).await?;
+    let limit = req.limit.unwrap_or(1000).clamp(1, 1000);
+    let offset = req.offset.unwrap_or(0);
+    let rows = state.supabase.fetch_videos_for_export(space_bigint_id, limit, offset).await?;
 
     // Load collection id → title map to denormalize the collection FK.
     let collections = state.supabase.fetch_video_collections_map(space_bigint_id).await?;
@@ -102,7 +134,7 @@ pub async fn export_start(
         "id", "title", "slug", "studio", "performers", "tags",
         "released_at", "collection", "episode",
         "poster", "thumbnail",
-        "resource", "resource_type",
+        "resource", "resource_raw", "mime",
         "duration", "aspect", "width", "height", "size", "codec",
     ]).map_err(AppError::Csv)?;
 
@@ -136,15 +168,16 @@ pub async fn export_start(
             row["title"].as_str().unwrap_or(""),
             row["slug"].as_str().unwrap_or(""),
             studio_name,
-            row["performer_keys"].as_str().unwrap_or(""),
-            row["tag_keys"].as_str().unwrap_or(""),
+            &embedded_names(&row["video_performer"], "performer"),
+            &embedded_names(&row["video_tag"], "tag"),
             row["released_at"].as_str().unwrap_or(""),
             collection_title,
             &row["episode"].as_i64().map(|n| n.to_string()).unwrap_or_default(),
             row["media"]["original"].as_str().unwrap_or(""),
             row["media"]["thumbnail"].as_str().unwrap_or(""),
             &str_field(res_obj, "resource"),
-            &str_field(res_obj, "resource_type"),
+            &str_field(res_obj, "resource_raw"),
+            &str_field(res_obj, "mime"),
             &str_field(res_obj, "duration"),
             &str_field(res_obj, "aspect"),
             &num_field(res_obj, "width"),
@@ -156,4 +189,64 @@ pub async fn export_start(
 
     let data = wtr.into_inner().map_err(|e| AppError::Internal(e.to_string()))?;
     Ok(String::from_utf8(data).map_err(|e| AppError::Internal(e.to_string()))?)
+}
+
+fn embedded_names(rows: &serde_json::Value, relation: &str) -> String {
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row[relation]["name"].as_str())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// POST /import/upload — multipart CSV upload, bypasses vault.
+/// Form fields: `space_id` (uuid), `user_id` (uuid), `file` (CSV bytes).
+pub async fn import_upload(
+    State(state): State<AppState>,
+    auth: Option<Extension<AuthUser>>,
+    mut multipart: Multipart,
+) -> Result<Json<ImportResponse>, AppError> {
+    let mut space_id: Option<uuid::Uuid> = None;
+    let mut user_id: Option<uuid::Uuid> = None;
+    let mut csv_bytes: Option<Vec<u8>> = None;
+
+    while let Some(field) = multipart.next_field().await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+    {
+        match field.name() {
+            Some("space_id") => {
+                let text = field.text().await.map_err(|e| AppError::Internal(e.to_string()))?;
+                space_id = Some(uuid::Uuid::parse_str(&text).map_err(|e| AppError::Internal(e.to_string()))?);
+            }
+            Some("user_id") => {
+                let text = field.text().await.map_err(|e| AppError::Internal(e.to_string()))?;
+                user_id = Some(uuid::Uuid::parse_str(&text).map_err(|e| AppError::Internal(e.to_string()))?);
+            }
+            Some("file") => {
+                let bytes = field.bytes().await.map_err(|e| AppError::Internal(e.to_string()))?;
+                csv_bytes = Some(bytes.to_vec());
+            }
+            _ => {}
+        }
+    }
+
+    let space_id = space_id.ok_or_else(|| AppError::Internal("missing field: space_id".into()))?;
+    let user_id = user_id.ok_or_else(|| AppError::Internal("missing field: user_id".into()))?;
+    let csv_bytes = csv_bytes.ok_or_else(|| AppError::Internal("missing field: file".into()))?;
+
+    let access = assert_space_access(&state, space_id, user_id, auth.as_deref()).await?;
+
+    let job = ImportJob::new(access.user_id, space_id, uuid::Uuid::nil());
+    let job_id = job.id;
+
+    state.supabase.create_import_job(&job).await?;
+
+    state
+        .job_tx
+        .send(JobMessage { job, direct_bytes: Some(csv_bytes) })
+        .await
+        .map_err(|_| AppError::Internal("job queue is full".into()))?;
+
+    Ok(Json(ImportResponse { job_id }))
 }

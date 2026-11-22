@@ -123,32 +123,69 @@ impl ResourceType {
 // CSV row schema
 // ---------------------------------------------------------------------------
 
-/// One row in the import CSV. All fields are optional to handle partial rows.
+/// One row in the import CSV. All fields are optional and `#[serde(default)]`
+/// so the struct tolerates CSV files that have a subset of the known columns.
 #[derive(Debug, Deserialize)]
 pub struct CsvRow {
-    /// Present → update existing record; absent → insert new.
-    pub id: Option<Uuid>,
+    /// Exported identifier; UUID-shaped values are used to match video.uuid.
+    /// Numeric database IDs are ignored because the database owns its PKs.
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub id: Option<String>,
+    /// Video UUID — present → update existing record; absent → insert new.
+    #[serde(default)]
+    pub uuid: Option<Uuid>,
+    #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
     pub slug: Option<String>,
-    /// Comma-separated studio names, e.g. "Warner Bros,MGM"
+    /// Studio name — created if not found (case-insensitive).
+    #[serde(default)]
     pub studio: Option<String>,
-    /// Comma-separated performer names, e.g. "Alice,Bob"
+    /// Comma-separated performer names — each created if not found.
+    #[serde(default)]
     pub performers: Option<String>,
-    /// Comma-separated tag names, e.g. "action,drama"
+    /// Comma-separated tag names — each created if not found.
+    #[serde(default)]
     pub tags: Option<String>,
+    #[serde(default)]
     pub released_at: Option<String>,
-    /// Comma-separated series/collection names
+    /// Collection/series title — created if not found.
+    #[serde(default)]
     pub collection: Option<String>,
+    #[serde(default)]
     pub episode: Option<String>,
-    pub poster: Option<String>,
-    pub thumbnail: Option<String>,
-    /// URL — resource_type is auto-detected (youtube, vimeo, hls, video_link)
+    /// CSV `poster`; stored as video.media.original.
+    #[serde(default)]
+    #[serde(rename = "poster")]
+    pub media_original: Option<String>,
+    /// CSV `thumbnail`; stored as video.media.thumbnail.
+    #[serde(default)]
+    #[serde(rename = "thumbnail")]
+    pub media_thumbnail: Option<String>,
+    /// Stored as video.media.preview
+    #[serde(default)]
+    pub media_preview: Option<String>,
+    /// Resource URL or embed code.
+    #[serde(default)]
     pub resource: Option<String>,
+    /// Original source URL preserved in video_resource.resource_raw.
+    #[serde(default)]
+    pub resource_raw: Option<String>,
+    /// Resource media type: youtube, vimeo, embed, mp4, mkv, or hls.
+    #[serde(default)]
+    pub mime: Option<String>,
+    #[serde(default)]
     pub duration: Option<String>,
+    #[serde(default)]
     pub aspect: Option<String>,
+    #[serde(default)]
     pub width: Option<String>,
+    #[serde(default)]
     pub height: Option<String>,
+    #[serde(default)]
     pub size: Option<String>,
+    #[serde(default)]
     pub codec: Option<String>,
 }
 
@@ -161,7 +198,11 @@ pub struct ImportRequest {
     pub space_id: Uuid,
     pub user_id: Uuid,
     /// UUID of the file record in monkey_vault.storage_files.
-    pub storage_file_id: Uuid,
+    #[serde(default)]
+    pub storage_file_id: Option<Uuid>,
+    /// Path to a CSV file available on the Scribe server.
+    #[serde(default)]
+    pub local_file: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -187,4 +228,10 @@ pub struct StatusResponse {
 pub struct ExportRequest {
     pub space_id: Uuid,
     pub user_id: Uuid,
+    /// Maximum number of videos to export (capped at 1000; defaults to 1000).
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// Number of videos to skip before exporting.
+    #[serde(default)]
+    pub offset: Option<u32>,
 }
